@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Settings, Play, CheckCircle2, XCircle, AlertCircle, RefreshCw, Server, Search } from "lucide-react";
+import { Settings, Play, CheckCircle2, XCircle, AlertCircle, RefreshCw, Server, Search, ExternalLink } from "lucide-react";
 
 interface TestRun {
   id: number;
@@ -270,7 +270,17 @@ export default function Dashboard() {
                             className="w-4 h-4 rounded border-gray-600 bg-gray-700 text-blue-500 focus:ring-blue-500/50"
                           />
                         </td>
-                        <td className="p-4 text-sm font-mono text-gray-300">#{run.id}</td>
+                        <td className="p-4 text-sm font-mono">
+                          <a 
+                            href={`https://dev.azure.com/${org}/${project}/_testManagement/runs?runId=${run.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-blue-400 hover:text-blue-300 hover:underline flex items-center gap-1 w-fit"
+                          >
+                            #{run.id}
+                            <ExternalLink className="w-3 h-3 opacity-70" />
+                          </a>
+                        </td>
                         <td className="p-4 font-medium text-gray-200">
                           {run.name} 
                         </td>
