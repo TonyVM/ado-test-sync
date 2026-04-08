@@ -1,7 +1,12 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Settings, Play, CheckCircle2, XCircle, AlertCircle, RefreshCw, Server, Search, ExternalLink } from "lucide-react";
+import { Settings, Play, CheckCircle2, XCircle, AlertCircle, RefreshCw, Server, Search, ExternalLink, FolderOpen, ChevronDown, CheckSquare } from "lucide-react";
+
+interface Project {
+  id: string;
+  name: string;
+}
 
 interface TestRun {
   id: number;
@@ -21,7 +26,14 @@ export default function Dashboard() {
   
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [loadingProjects, setLoadingProjects] = useState(false);
+  
+  const [projectsList, setProjectsList] = useState<Project[]>([]);
   const [testRuns, setTestRuns] = useState<TestRun[]>([]);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 10;
+  
   const [selectedRuns, setSelectedRuns] = useState<Set<number>>(new Set());
   const [message, setMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
 
@@ -34,6 +46,11 @@ export default function Dashboard() {
     if (savedOrg) setOrg(savedOrg);
     if (savedProj) setProject(savedProj);
   }, []);
+
+  // Reset pagination when search or data changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, testRuns]);
 
   const saveConfig = () => {
     localStorage.setItem("ado_pat", pat);
@@ -55,6 +72,32 @@ export default function Dashboard() {
       throw new Error(err.error || err.details || "API Error");
     }
     return response.json();
+  };
+
+  const fetchProjects = async () => {
+    if (!org || !pat) {
+      setMessage({ type: "error", text: "Por favor configura tu Organización y PAT primero." });
+      return;
+    }
+    setLoadingProjects(true);
+    setMessage(null);
+    try {
+      const encodedOrg = encodeURIComponent(org);
+      const projectUrl = `https://dev.azure.com/${encodedOrg}/_apis/projects?api-version=7.0&$top=1000`;
+      const res = await adoFetch(projectUrl);
+      const projects = res.value || [];
+      // Sort alphabetically
+      projects.sort((a: Project, b: Project) => a.name.localeCompare(b.name));
+      setProjectsList(projects);
+      if (projects.length > 0 && !project) {
+        setProject(projects[0].name);
+      }
+      setMessage({ type: "success", text: `${projects.length} proyectos cargados.` });
+    } catch (error: any) {
+      setMessage({ type: "error", text: `Error cargando proyectos: ${error.message}` });
+    } finally {
+      setLoadingProjects(false);
+    }
   };
 
   const fetchInProgressRuns = async () => {
@@ -87,6 +130,10 @@ export default function Dashboard() {
     }
   };
 
+  const filteredTestRuns = testRuns.filter(run => run.name.toLowerCase().includes(searchTerm.toLowerCase()));
+  const totalPages = Math.ceil(filteredTestRuns.length / itemsPerPage);
+  const paginatedRuns = filteredTestRuns.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+
   const toggleSelection = (id: number) => {
     const newSet = new Set(selectedRuns);
     if (newSet.has(id)) newSet.delete(id);
@@ -95,8 +142,18 @@ export default function Dashboard() {
   };
 
   const toggleAll = () => {
-    if (selectedRuns.size === testRuns.length) setSelectedRuns(new Set());
-    else setSelectedRuns(new Set(testRuns.map((r) => r.id)));
+    const visibleIds = paginatedRuns.map(r => r.id);
+    const allVisibleSelected = visibleIds.every(id => selectedRuns.has(id)) && visibleIds.length > 0;
+    
+    if (allVisibleSelected) {
+      const newSet = new Set(selectedRuns);
+      visibleIds.forEach(id => newSet.delete(id));
+      setSelectedRuns(newSet);
+    } else {
+      const newSet = new Set(selectedRuns);
+      visibleIds.forEach(id => newSet.add(id));
+      setSelectedRuns(newSet);
+    }
   };
 
   const syncSelectedRuns = async () => {
@@ -162,14 +219,40 @@ export default function Dashboard() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-400 mb-1">Proyecto</label>
-                <input
-                  type="text"
-                  className="glass-input w-full"
-                  placeholder="ej. MyWebProject"
-                  value={project}
-                  onChange={(e) => setProject(e.target.value)}
-                />
+                <div className="flex justify-between items-end gap-2 mb-1">
+                  <label className="block text-sm font-medium text-gray-400">Proyecto</label>
+                  <button
+                    onClick={fetchProjects}
+                    disabled={loadingProjects || !org || !pat}
+                    className="text-xs text-blue-400 hover:text-blue-300 flex items-center justify-center disabled:opacity-50 transition"
+                  >
+                    <FolderOpen className={`w-3 h-3 mr-1 ${loadingProjects ? 'animate-pulse' : ''}`} />
+                    {loadingProjects ? 'Cargando...' : 'Cargar Proyectos'}
+                  </button>
+                </div>
+                {projectsList.length > 0 ? (
+                  <div className="relative">
+                    <select
+                      className="glass-input w-full appearance-none cursor-pointer pr-10"
+                      value={project}
+                      onChange={(e) => setProject(e.target.value)}
+                    >
+                      <option value="" disabled>Selecciona un proyecto...</option>
+                      {projectsList.map(p => (
+                        <option key={p.id} value={p.name} className="bg-gray-900 text-white">{p.name}</option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-4 h-4 absolute right-3 top-3.5 text-gray-500 pointer-events-none" />
+                  </div>
+                ) : (
+                  <input
+                    type="text"
+                    className="glass-input w-full"
+                    placeholder="ej. MyWebProject"
+                    value={project}
+                    onChange={(e) => setProject(e.target.value)}
+                  />
+                )}
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-400 mb-1">Personal Access Token</label>
@@ -212,8 +295,8 @@ export default function Dashboard() {
                     selectedRuns.size === 0 ? "opacity-50 cursor-not-allowed" : ""
                   }`}
                 >
-                  <Play className={`w-4 h-4 ${syncing ? "animate-pulse" : ""}`} />
-                  {syncing ? "Sincronizando..." : `Sincronizar [${selectedRuns.size}]`}
+                  <CheckSquare className={`w-4 h-4 ${syncing ? "animate-pulse" : ""}`} />
+                  {syncing ? "Marcando..." : `Marcar Completados [${selectedRuns.size}]`}
                 </button>
               </div>
             </div>
@@ -233,7 +316,21 @@ export default function Dashboard() {
               </div>
             )}
 
-            {/* Table */}
+            {/* Search Filter and Table */}
+            <div className="flex justify-between items-center mb-4">
+              <div className="relative max-w-sm w-full">
+                <Search className="w-4 h-4 absolute left-3 top-3 text-gray-500 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Filtrar por nombre del test case..."
+                  className="glass-input !pl-10 w-full text-sm py-2"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                />
+              </div>
+              {searchTerm && <div className="text-xs text-gray-400">{filteredTestRuns.length} coincidencia(s)</div>}
+            </div>
+
             <div className="flex-1 overflow-auto rounded-xl border border-white/5 bg-black/10">
               <table className="w-full text-left border-collapse">
                 <thead className="bg-black/30 sticky top-0 backdrop-blur-xl">
@@ -241,7 +338,7 @@ export default function Dashboard() {
                     <th className="p-4 w-12 text-center">
                       <input
                         type="checkbox"
-                        checked={testRuns.length > 0 && selectedRuns.size === testRuns.length}
+                        checked={paginatedRuns.length > 0 && paginatedRuns.every(r => selectedRuns.has(r.id))}
                         onChange={toggleAll}
                         className="w-4 h-4 rounded border-gray-600 bg-gray-700 text-blue-500 focus:ring-blue-500/50"
                       />
@@ -259,8 +356,14 @@ export default function Dashboard() {
                         {loading ? "Buscando datos en Azure DevOps..." : "Haz clic en Buscar Casos para obtener ejecuciones atascadas."}
                       </td>
                     </tr>
+                  ) : filteredTestRuns.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="p-8 text-center text-gray-500">
+                        No hay coincidencias para "{searchTerm}"
+                      </td>
+                    </tr>
                   ) : (
-                    testRuns.map((run) => (
+                    paginatedRuns.map((run) => (
                       <tr key={run.id} className="hover:bg-white/5 transition-colors group">
                         <td className="p-4 text-center">
                           <input
@@ -298,6 +401,31 @@ export default function Dashboard() {
                 </tbody>
               </table>
             </div>
+
+            {/* Pagination Controls */}
+            {filteredTestRuns.length > 0 && (
+              <div className="p-4 flex items-center justify-between border border-white/5 bg-black/20 rounded-b-xl border-t-0">
+                <div className="text-sm text-gray-400">
+                  Mostrando {(currentPage - 1) * itemsPerPage + 1} - {Math.min(currentPage * itemsPerPage, filteredTestRuns.length)} de {filteredTestRuns.length}
+                </div>
+                <div className="flex gap-2">
+                  <button 
+                    disabled={currentPage === 1}
+                    onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                    className="px-4 py-1.5 text-sm font-medium bg-white/5 hover:bg-white/10 rounded-lg disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Anterior
+                  </button>
+                  <button 
+                    disabled={currentPage >= totalPages || totalPages === 0}
+                    onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                    className="px-4 py-1.5 text-sm font-medium bg-white/5 hover:bg-white/10 rounded-lg disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Siguiente
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </main>
